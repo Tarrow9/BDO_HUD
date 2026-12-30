@@ -95,6 +95,8 @@ def inertia_tick(widget, state):
     prev = state["prev_cursor"]
     dx = cur.x() - prev.x()
     dy = cur.y() - prev.y()
+    if dx == dy == 0 and state["vel"].isNull() and state["offset"].isNull():
+        return
     state["prev_cursor"] = cur
 
     # ✅ wrap/teleport 감지: 그 프레임 입력 무시
@@ -136,7 +138,9 @@ def inertia_tick(widget, state):
     now = widget.pos()
     new_x = now.x() + (target_x - now.x()) * state["follow"]
     new_y = now.y() + (target_y - now.y()) * state["follow"]
-    widget.move(int(new_x), int(new_y))
+    x, y = int(new_x), int(new_y)
+    if x != now.x() or y != now.y():
+        widget.move(x, y)
 
 def load_server_address_from_file() -> tuple[str, int]:
     """

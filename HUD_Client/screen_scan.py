@@ -3,13 +3,29 @@ import cv2
 import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
 from mss.windows import MSS as mss
-from gpu_util import GPUUtils
+from conf import AZIMUTH_USE_OPENCL
 
 
 def minimap_rect(screen_width):
     # 기본 UI에서 시야선의 교점은 화면 오른쪽에서 169px, 위에서 175px 지점이다.
     cx, cy = screen_width - 169, 175
     return cx - 149, cy - 130, cx + 149, cy + 130
+
+
+def bright_lines_cpu(image):
+    """OpenCL 필터와 같은 밝기 조건을 적용한다. BGRA의 알파 채널은 제외한다."""
+    blue, green, red, _ = cv2.split(image)
+    brightness = cv2.min(blue, green)
+    cv2.min(brightness, red, dst=brightness)
+
+    # 가로 또는 세로 방향에서 양쪽 2px 거리보다 45 이상 밝은 선만 남긴다.
+    horizontal = cv2.max(brightness[2:-2, :-4], brightness[2:-2, 4:])
+    vertical = cv2.max(brightness[:-4, 2:-2], brightness[4:, 2:-2])
+    background = cv2.min(horizontal, vertical)
+    contrast = cv2.subtract(brightness[2:-2, 2:-2], background)
+    mask = np.zeros_like(brightness)
+    cv2.compare(contrast, 45, cv2.CMP_GE, dst=mask[2:-2, 2:-2])
+    return mask
 
 
 class AzimuthCaptureThread(QThread):
@@ -24,20 +40,34 @@ class AzimuthCaptureThread(QThread):
         self.capture_rect = capture_rect
         self.running = True
         self.azimuth_threshold = 7
-        self.gpu_utils = GPUUtils()
+        if AZIMUTH_USE_OPENCL:
+            from gpu_util import GPUUtils
+            self._bright_lines = GPUUtils().bright_lines
+        else:
+            self._bright_lines = bright_lines_cpu
+        self._last_mask = None
+        self._rays = []
         self.prev_pair = None
         self.middle_ema = None
         self.ema_alpha = 0.35
 
     def run(self):
         with mss() as sct:
+            last_raw = None
+            last_angle = None
             while self.running:
                 shot = sct.grab(self.capture_rect)
-                image = np.frombuffer(shot.raw, dtype=np.uint8).reshape(shot.height, shot.width, 4)
-                calculated_angle = self.calculate_angle(image)
+                # Windows MSS는 캡처마다 독립적인 bytearray를 반환한다.
+                if shot.raw == last_raw:
+                    calculated_angle = self._update_angle()
+                else:
+                    last_raw = shot.raw
+                    image = np.frombuffer(shot.raw, dtype=np.uint8).reshape(shot.height, shot.width, 4)
+                    calculated_angle = self.calculate_angle(image)
 
-                if calculated_angle is not None:
+                if calculated_angle is not None and calculated_angle != last_angle:
                     self.angle_signal.emit(calculated_angle)
+                last_angle = calculated_angle
 
                 self.msleep(33)
 
@@ -121,17 +151,26 @@ class AzimuthCaptureThread(QThread):
 
         return best
 
-    def calculate_angle(self, image):
-        mask = self.gpu_utils.bright_lines(image)
+    def _detect_rays(self, mask):
         lines = cv2.HoughLinesP(mask, 1, np.pi / 360, threshold=30, minLineLength=36, maxLineGap=10)
         if lines is None:
-            return None
+            return []
 
-        h, w = image.shape[:2]
+        h, w = mask.shape
         cands = self._candidates(lines, (w // 2, h // 2))
-        reps = self._cluster_angles(cands, merge_deg=self.azimuth_threshold)
+        return self._cluster_angles(cands, merge_deg=self.azimuth_threshold)
 
-        pair = self._pick_pair_120(reps, prev_pair=self.prev_pair, target=120, tol=6)
+    def calculate_angle(self, image):
+        mask = self._bright_lines(image)
+        if self._last_mask is None or not np.array_equal(mask, self._last_mask):
+            # OpenCL은 같은 출력 버퍼를 덮어쓰므로 비교용 마스크를 별도로 보관한다.
+            self._last_mask = mask.copy()
+            self._rays = self._detect_rays(mask)
+        return self._update_angle()
+
+    def _update_angle(self):
+        # 같은 화면에서도 회전 직후의 평활화는 계속 진행해야 한다.
+        pair = self._pick_pair_120(self._rays, prev_pair=self.prev_pair)
         if pair is None:
             return None
 

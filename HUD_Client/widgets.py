@@ -59,6 +59,8 @@ class LeftLineWidget(QLabel):
         else:
             self.change_color(QColor(0, 255, 0, 218))
         
+        if new_shortlow == self.shortlow:
+            return
         if self.l_line_ani is None:
             self.l_line_ani = QPropertyAnimation(self, b"pos")
         if self.l_line_ani.state() == QPropertyAnimation.Running:
@@ -114,6 +116,8 @@ class RightLineWidget(QLabel):
         else:
             self.change_color(QColor(0, 255, 0, 218))
         
+        if new_cn_angle == self.cn_angle:
+            return
         if self.r_line_ani is None:
             self.r_line_ani = QPropertyAnimation(self, b"pos")
         if self.r_line_ani.state() == QPropertyAnimation.Running:
@@ -140,7 +144,6 @@ class ShortLowWidget(QWidget):
         self.short_low_ani = None
         
     def paintEvent(self, event):
-        self.line_color.setAlpha(218)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
@@ -150,7 +153,7 @@ class ShortLowWidget(QWidget):
         painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, str(self._shortlow))
     
     def change_color(self, color):
-        color.setAlpha(192)
+        color.setAlpha(218)
         if self.line_color != color:
             self.line_color = color
             self.update()
@@ -162,6 +165,8 @@ class ShortLowWidget(QWidget):
         else:
             self.change_color(QColor(0, 255, 0, 218))
 
+        if new_shortlow == self._shortlow:
+            return
         if self.short_low_ani is None:
             self.short_low_ani = QPropertyAnimation(self, b"shortlow")
         if self.short_low_ani.state() == QPropertyAnimation.Running:
@@ -212,6 +217,8 @@ class CNAngleWidget(QWidget):
         else:
             self.change_color(QColor(0, 255, 0, 218))
 
+        if new_cn_angle == self._cn_angle:
+            return
         if self.cn_angle_ani is None:
             self.cn_angle_ani = QPropertyAnimation(self, b"cn_angle")
         if self.cn_angle_ani.state() == QPropertyAnimation.Running:
@@ -264,19 +271,27 @@ class CompassWidget(QWidget):
         self.resize(250, 250)  # 크기 설정
         self._rotation = 0.0  # 회전 각도
         self.line_color = QColor(0, 255, 0, 127)  # 50% 투명한 초록색
+        self._dial = None
 
     def paintEvent(self, event):
+        if self._dial is None or self._dial.size() != self.size() * 2:
+            self._dial = self._render_dial()
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)  # 안티앨리어싱 활성화
-
-        # 중심점과 반지름 계산
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
         center = self.rect().center()
-        radius = min(self.width(), self.height()) // 2 - 10
-
-        # 회전 중심 이동
-        painter.translate(center)  # 중심을 (125, 125)로 설정, 이때 (0, 0) 기준
-        # 회전 적용
+        painter.translate(center)
         painter.rotate(-self._rotation)
+        painter.drawPixmap(-center, self._dial)
+
+    def _render_dial(self):
+        # 작은 숫자가 회전해도 선명하도록 눈금판을 2배 해상도로 한 번 그린다.
+        dial = QPixmap(self.size() * 2)
+        dial.setDevicePixelRatio(2)
+        dial.fill(Qt.transparent)
+        painter = QPainter(dial)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.translate(self.rect().center())
+        radius = min(self.width(), self.height()) // 2 - 10
 
         # 폰트 정의
         mini_text = QFont("Bahnschrift Light", 8)
@@ -324,7 +339,10 @@ class CompassWidget(QWidget):
                 str((i + 11) % 12 + 1)  # 시각 계산 (1부터 12까지)
             )
             painter.restore()  # 이전 상태 복원
-    
+
+        painter.end()
+        return dial
+
     def set_rotation_start_ani(self, new_rotation):
         # 회전각 재계산
         delta = new_rotation - self.rotation
@@ -481,9 +499,13 @@ class HitTableWidget(QWidget):
         self.widget_timer_33_150 = QTimer(self) # DURING RUN
         self.widget_timer_33_150.setInterval(150)
         self.widget_timer_33_150.timeout.connect(self.update)
+
+    def showEvent(self, event: QEvent):
+        super().showEvent(event)
         self.widget_timer_33_150.start()
     
     def hideEvent(self, event: QEvent):
+        self.widget_timer_33_150.stop()
         self.pixmap.fill(Qt.transparent)
         super().hideEvent(event)
         

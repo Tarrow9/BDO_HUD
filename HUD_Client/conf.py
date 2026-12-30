@@ -1,2 +1,5 @@
 AZIMUTH_DURATION = 200
 LR_DURATION = 200
+
+# 298×260 미니맵은 CPU에서 바로 처리해 GPU 전송과 동기화를 줄인다.
+AZIMUTH_USE_OPENCL = False
