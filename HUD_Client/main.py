@@ -41,6 +41,7 @@ from widgets import (
 )
 from screen_scan import (
     AzimuthCaptureThread,
+    minimap_rect,
 )
 from draw_tools import draw_neon_line
 from conf import(
@@ -811,11 +812,7 @@ if __name__ == '__main__':
 
     # ✅ 방위각 캡처 스레드 시작 + compass_window로 연결
     screen = QApplication.primaryScreen().geometry()
-    x1 = screen.width() - 20 - 298
-    y1 = 30
-    x2 = x1 + 298
-    y2 = y1 + 260
-    azimuth_thread = AzimuthCaptureThread((x1, y1, x2, y2))
+    azimuth_thread = AzimuthCaptureThread(minimap_rect(screen.width()))
     azimuth_thread.angle_signal.connect(compass_window.update_azimuth)
     azimuth_thread.start()
 

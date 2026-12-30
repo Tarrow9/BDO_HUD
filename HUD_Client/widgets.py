@@ -341,7 +341,6 @@ class CompassWidget(QWidget):
         self.compass_ani.setStartValue(self.rotation)
         self.compass_ani.setEndValue(new_rotation)
         self.compass_ani.start()
-        self.rotation %= 360
 
     # 회전을 위한 프로퍼티
     @pyqtProperty(float)
@@ -349,7 +348,8 @@ class CompassWidget(QWidget):
         return self._rotation
     @rotation.setter
     def rotation(self, rotation):
-        self._rotation = round(rotation, 1)
+        # 애니메이션 중에도 다음 회전의 시작값을 0~360도 범위로 유지한다.
+        self._rotation = round(rotation, 1) % 360
         self.update()
 
     def change_color(self, color):
@@ -382,6 +382,8 @@ class AzimuthWidget(QWidget):
     def set_azimuth_start_ani(self, new_azimuth):
         # 방위각 재계산
         delta = new_azimuth - self.azimuth
+        if delta == 0:
+            return
         new_azimuth = new_azimuth-360 if delta > 180 else new_azimuth+360 if delta < -180 else new_azimuth
 
         if not hasattr(self, "azimuth_ani"):
@@ -393,14 +395,13 @@ class AzimuthWidget(QWidget):
         self.azimuth_ani.setStartValue(self.azimuth)
         self.azimuth_ani.setEndValue(new_azimuth)
         self.azimuth_ani.start()
-        self.azimuth %= 360
 
     @pyqtProperty(float)
     def azimuth(self):
         return round(self._azimuth, 1)
     @azimuth.setter
     def azimuth(self, new_value):
-        self._azimuth = round(new_value, 1)
+        self._azimuth = round(new_value, 1) % 360
         self.update()  # 숫자가 변경될 때 화면 갱신 
 
 class StatusTextWidget(QWidget):
